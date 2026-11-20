@@ -339,6 +339,7 @@ function Overview({
             <Chip>
               <Radio size={13} /> Website control only
             </Chip>
+            {report?.diagnostics && <Chip>Firmware {report.diagnostics.firmware}</Chip>}
           </div>
         </div>
         <div className="status-meta">
@@ -363,6 +364,56 @@ function Overview({
         </div>
       </section>
 
+      {connected && report && !report.diagnostics && (
+        <div className="notice" role="status">
+          <TriangleAlert size={19} />
+          <p>
+            <strong>Install corrected ESP32 firmware 1.0.1.</strong> This device does not report
+            GPIO readbacks or reset diagnostics. The earlier sketch needs the GPIO initialization
+            fix.
+          </p>
+        </div>
+      )}
+      {!owned && status.lastControlRelease && (
+        <div className="notice" role="status">
+          <Radio size={19} />
+          <p>
+            <strong>Last control release · {time(status.lastControlRelease.at)}</strong>
+            <br />
+            {status.lastControlRelease.message}
+          </p>
+        </div>
+      )}
+      {status.lastDeviceFault && (
+        <section className="panel diagnostic-panel" aria-label="Last device control reset">
+          <div>
+            <strong>Last device control reset</strong>
+            <span>{time(status.lastDeviceFault.at)}</span>
+          </div>
+          <p>{status.lastDeviceFault.detail.reason}</p>
+          <div className="diagnostic-values">
+            <span>
+              Applied:{' '}
+              <code>
+                {CHANNELS.map(({ key }) => Number(status.lastDeviceFault!.detail.inputs[key])).join(
+                  '',
+                )}
+              </code>
+            </span>
+            <span>
+              GPIO pads:{' '}
+              <code>
+                {CHANNELS.map(({ key }) =>
+                  Number(status.lastDeviceFault!.detail.gpioLevels[key]),
+                ).join('')}
+              </code>
+            </span>
+            <span>
+              AND feedback: <code>{Number(status.lastDeviceFault.detail.andGateHigh)}</code>
+            </span>
+          </div>
+        </section>
+      )}
       <div className="workspace-grid">
         <section className="panel input-panel" aria-labelledby="input-title">
           <div className="panel-heading">
@@ -407,13 +458,23 @@ function Overview({
                   </span>
                 </div>
                 <div className="applied-line">
-                  <span>Applied input</span>
+                  <span>Device applied</span>
                   <strong>
                     {connected && !stale && report
                       ? report.inputs[key]
                         ? 'HIGH'
                         : 'LOW'
                       : 'Not reported'}
+                  </strong>
+                </div>
+                <div className="applied-line gpio-line">
+                  <span>GPIO pad readback</span>
+                  <strong>
+                    {connected && !stale && report?.diagnostics
+                      ? report.diagnostics.gpioLevels[key]
+                        ? 'HIGH'
+                        : 'LOW'
+                      : 'Not available'}
                   </strong>
                 </div>
               </article>
@@ -423,7 +484,7 @@ function Overview({
             <p>
               <LockKeyhole size={15} />
               {owned
-                ? 'Control expires if this page stops sending heartbeats.'
+                ? '20-second heartbeat lease. Keep this tab visible.'
                 : 'Take control to enable the switches.'}
             </p>
             <button

@@ -1810,6 +1810,35 @@ dialog > .small {
     display: none;
   }
 }
+
+.diagnostic-panel {
+  padding: 17px 22px;
+  margin-bottom: 22px;
+  font-size: 13px;
+}
+.diagnostic-panel > div:first-child {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+.diagnostic-panel > div:first-child span {
+  color: #66746b;
+  font-size: 12px;
+}
+.diagnostic-panel p {
+  margin-top: 8px;
+}
+.diagnostic-values {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+  margin-top: 10px;
+  color: #607061;
+  font-size: 12px;
+}
+.gpio-line {
+  background: #f7faf7;
+}
 @media (max-width: 480px) {
   main {
     padding: 22px 15px 0;

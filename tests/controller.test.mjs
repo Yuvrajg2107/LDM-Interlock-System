@@ -363,3 +363,77 @@ test('cloud deployments without storage stay unconfigured instead of pretending 
   const result = await http(handler, 'device/sync', { method: 'POST', body: {} });
   assert.equal(result.status, 503);
 });
+
+test('firmware reset diagnostics persist after a later healthy report', async () => {
+  const f = await fixture();
+  await f.sync();
+  await f.controller.control(f.session, { action: 'claim' });
+  const detail = {
+    reason: 'Physical HC08 output disagrees with applied inputs',
+    uptimeMs: 1200,
+    revision: 2,
+    inputs: { door: true, emergency: true, temperature: true, overload: true },
+    gpioLevels: { ...EMPTY_INPUTS },
+    andGateHigh: false,
+  };
+  await f.sync({
+    bootId: 'new_gpio_fault_session',
+    diagnostics: { firmware: '1.0.1', gpioLevels: { ...EMPTY_INPUTS }, lastReset: detail },
+    uptimeMs: 1300,
+  });
+  let status = await f.controller.status(f.session);
+  assert.equal(status.control.active, false);
+  assert.deepEqual(status.lastDeviceFault.detail, detail);
+  assert.match(status.lastControlRelease.message, /HC08/);
+  assert(status.events.some((item) => item.message.includes('Applied 1111, GPIO 0000, AND 0')));
+  const faults = status.events.filter((item) =>
+    item.message.startsWith('Device control reset:'),
+  ).length;
+  await f.sync({
+    bootId: 'new_gpio_fault_session',
+    appliedRevision: status.revision,
+    uptimeMs: 1400,
+    diagnostics: { firmware: '1.0.1', gpioLevels: { ...EMPTY_INPUTS }, lastReset: detail },
+  });
+  status = await f.controller.status(f.session);
+  assert.deepEqual(status.lastDeviceFault.detail, detail);
+  assert.equal(
+    status.events.filter((item) => item.message.startsWith('Device control reset:')).length,
+    faults,
+  );
+});
+
+test('GPIO pad disagreement cannot be acknowledged as applied', async () => {
+  const f = await fixture();
+  await f.sync();
+  const claim = await f.controller.control(f.session, { action: 'claim' });
+  const desired = { ...EMPTY_INPUTS, door: true };
+  const command = await f.controller.control(f.session, {
+    action: 'set',
+    expectedRevision: claim.revision,
+    inputs: desired,
+  });
+  await f.sync({
+    appliedRevision: command.revision,
+    inputs: desired,
+    diagnostics: { firmware: '1.0.1', gpioLevels: { ...EMPTY_INPUTS }, lastReset: null },
+  });
+  const status = await f.controller.status(f.session);
+  assert.equal(status.acknowledged, false);
+  assert.equal(status.mismatch, true);
+});
+
+test('visible browser heartbeats keep control beyond one minute', async () => {
+  const f = await fixture();
+  await f.sync();
+  await f.controller.control(f.session, { action: 'claim' });
+  for (let i = 0; i < 18; i++) {
+    f.advance(5000);
+    await f.sync({ uptimeMs: 1000 + (i + 1) * 5000 });
+    const state = await f.controller.control(f.session, { action: 'heartbeat' });
+    assert.equal(state.control.owned, true);
+  }
+  const status = await f.controller.status(f.session);
+  assert.equal(status.control.active, true);
+  assert.equal(status.lastControlRelease, null);
+});

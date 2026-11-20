@@ -139,6 +139,7 @@ export class Controller {
         state.lease = null;
         command(state, EMPTY_INPUTS, now);
         event(state, 'fault', 'Operator signed out. All inputs requested LOW.', now);
+        state.lastControlRelease = { message: 'Operator signed out.', at: now };
       }
       delete state.sessions[id];
       return { ok: true };
@@ -164,6 +165,7 @@ export class Controller {
           state.lease = null;
           command(state, EMPTY_INPUTS, now);
           event(state, 'fault', 'Control released. All inputs requested LOW.', now);
+          state.lastControlRelease = { message: 'Operator released control.', at: now };
         } else if (value.action === 'set') {
           if (value.expectedRevision !== state.revision)
             throw new HttpError(
@@ -201,6 +203,13 @@ export class Controller {
       if (!newBoot && previous && report.uptimeMs < previous.uptimeMs)
         throw new HttpError(409, 'Out-of-order device report.');
       if (newBoot) {
+        if (state.lease)
+          state.lastControlRelease = {
+            message:
+              report.diagnostics?.lastReset?.reason ||
+              'ESP32 connection session reset. The old firmware did not preserve a detailed reset cause.',
+            at: now,
+          };
         state.lease = null;
         command(state, EMPTY_INPUTS, now);
         event(
@@ -213,6 +222,21 @@ export class Controller {
       if (report.appliedRevision > state.revision)
         throw new HttpError(409, 'Device revision is ahead of the server. Restart the device.');
       state.device = { bootId: report.bootId, lastSeen: now, report };
+      const reset = report.diagnostics?.lastReset;
+      if (
+        reset &&
+        (state.lastDeviceFault?.bootId !== report.bootId ||
+          JSON.stringify(state.lastDeviceFault?.detail) !== JSON.stringify(reset))
+      ) {
+        state.lastDeviceFault = { bootId: report.bootId, detail: reset, at: now };
+        const bits = (values) => CHANNELS.map((key) => Number(values[key])).join('');
+        event(
+          state,
+          'fault',
+          `Device control reset: ${reset.reason}. Applied ${bits(reset.inputs)}, GPIO ${bits(reset.gpioLevels)}, AND ${Number(reset.andGateHigh)}.`,
+          now,
+        );
+      }
       if (
         report.appliedRevision === state.revision &&
         CHANNELS.every((key) => report.inputs[key] === state.desired[key]) &&

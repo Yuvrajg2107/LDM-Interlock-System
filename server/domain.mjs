@@ -14,6 +14,16 @@ export const SESSION_MS = 15 * 60 * 1000;
 export const inputsSchema = z
   .object(Object.fromEntries(CHANNELS.map((key) => [key, z.boolean()])))
   .strict();
+export const resetDiagnosticSchema = z
+  .object({
+    reason: z.string().min(1).max(160),
+    uptimeMs: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER),
+    revision: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER),
+    inputs: inputsSchema,
+    gpioLevels: inputsSchema,
+    andGateHigh: z.boolean(),
+  })
+  .strict();
 export const syncSchema = z
   .object({
     deviceId: z.string().min(1).max(64),
@@ -24,6 +34,14 @@ export const syncSchema = z
     outputs: z.object({ green: z.boolean(), red: z.boolean(), buzzer: z.boolean() }).strict(),
     uptimeMs: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER),
     faultReason: z.string().max(160).optional(),
+    diagnostics: z
+      .object({
+        firmware: z.string().min(1).max(32),
+        gpioLevels: inputsSchema,
+        lastReset: resetDiagnosticSchema.nullable(),
+      })
+      .strict()
+      .optional(),
   })
   .strict();
 export function initialState() {
@@ -35,6 +53,8 @@ export function initialState() {
     device: { bootId: null, lastSeen: null, report: null },
     events: [],
     sessions: {},
+    lastDeviceFault: null,
+    lastControlRelease: null,
   };
 }
 export function event(state, type, message, now) {
@@ -54,11 +74,19 @@ export function expire(state, now) {
     state.lease = null;
     command(state, EMPTY_INPUTS, now);
     event(state, 'fault', 'Control session expired. All inputs requested LOW.', now);
+    state.lastControlRelease = {
+      message: 'Browser control heartbeat or operator session expired.',
+      at: now,
+    };
   }
   if (state.lease && (!state.device.lastSeen || now - state.device.lastSeen > OFFLINE_MS)) {
     state.lease = null;
     command(state, EMPTY_INPUTS, now);
     event(state, 'fault', 'Device connection lost. Control released.', now);
+    state.lastControlRelease = {
+      message: 'ESP32 stopped reporting for more than 10 seconds.',
+      at: now,
+    };
   }
 }
 export function isOnline(state, now) {
@@ -71,11 +99,15 @@ export function derive(state, sessionId, now) {
   const acknowledged =
     online &&
     report?.appliedRevision === state.revision &&
-    CHANNELS.every((key) => report.inputs[key] === state.desired[key]);
+    CHANNELS.every((key) => report.inputs[key] === state.desired[key]) &&
+    (!report.diagnostics ||
+      CHANNELS.every((key) => report.diagnostics.gpioLevels[key] === state.desired[key]));
   const mismatch =
     !!report &&
-    ((report.appliedRevision === state.revision &&
-      CHANNELS.some((key) => report.inputs[key] !== state.desired[key])) ||
+    ((report.diagnostics &&
+      CHANNELS.some((key) => report.diagnostics.gpioLevels[key] !== report.inputs[key])) ||
+      (report.appliedRevision === state.revision &&
+        CHANNELS.some((key) => report.inputs[key] !== state.desired[key])) ||
       report.andGateHigh !== CHANNELS.every((key) => report.inputs[key]) ||
       report.outputs.green !== report.andGateHigh ||
       report.outputs.red === report.andGateHigh ||
@@ -96,6 +128,8 @@ export function derive(state, sessionId, now) {
     acknowledged,
     mismatch,
     events: state.events,
+    lastDeviceFault: state.lastDeviceFault ?? null,
+    lastControlRelease: state.lastControlRelease ?? null,
     limits: { leaseMs: LEASE_MS, offlineMs: OFFLINE_MS, pollMs: 2000 },
   };
 }

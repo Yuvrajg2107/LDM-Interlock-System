@@ -6,3 +6,4 @@ artifacts/
 !.env.example
 coverage/
 *.log
+firmware/

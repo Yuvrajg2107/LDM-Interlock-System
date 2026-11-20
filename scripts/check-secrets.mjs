@@ -21,7 +21,11 @@ try {
 } catch {
   /* No generated access file in a clean checkout. */
 }
-const files = execFileSync('git', ['ls-files', '-z'], { encoding: 'utf8' })
+const files = execFileSync(
+  'git',
+  ['ls-files', '--cached', '--others', '--exclude-standard', '-z'],
+  { encoding: 'utf8' },
+)
   .split('\0')
   .filter(Boolean);
 async function walk(dir) {

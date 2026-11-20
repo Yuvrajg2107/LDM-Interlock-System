@@ -1,5 +1,13 @@
 export type Channel = 'door' | 'emergency' | 'temperature' | 'overload';
 export type Inputs = Record<Channel, boolean>;
+export interface ResetDiagnostic {
+  reason: string;
+  uptimeMs: number;
+  revision: number;
+  inputs: Inputs;
+  gpioLevels: Inputs;
+  andGateHigh: boolean;
+}
 export interface DeviceReport {
   deviceId: string;
   bootId: string;
@@ -9,6 +17,7 @@ export interface DeviceReport {
   outputs: { green: boolean; red: boolean; buzzer: boolean };
   uptimeMs: number;
   faultReason?: string;
+  diagnostics?: { firmware: string; gpioLevels: Inputs; lastReset: ResetDiagnostic | null };
 }
 export interface LogEvent {
   id: string;
@@ -34,4 +43,6 @@ export interface Status {
   acknowledged?: boolean;
   mismatch?: boolean;
   events?: LogEvent[];
+  lastDeviceFault?: { bootId: string; detail: ResetDiagnostic; at: number } | null;
+  lastControlRelease?: { message: string; at: number } | null;
 }

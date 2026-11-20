@@ -59,6 +59,8 @@ The single Vercel function is `api/index.js`. `vercel.json` maps `/api/*` to tha
 
 ## Physical integration
 
+The complete ESP32 Arduino sketch and upload instructions are in [firmware/README.md](firmware/README.md). The locally prepared `firmware/InterlockESP32/secrets.h` contains the device token and SSID; enter the Wi-Fi password before upload. That private file is excluded from Git and Vercel.
+
 The ESP32 connects to internet-capable 2.4GHz Wi-Fi and sends authenticated HTTPS POST requests to `/api/device/sync`. No router port forwarding, relay or extra Wi-Fi hardware is needed for the existing logic demonstration. Website control needs power, internet connectivity and compatible firmware on the ESP32.
 
 | Function          | ESP32 GPIO             | HC08 pin |

@@ -19,3 +19,11 @@ jobs:
       - run: npm run format:check
       - run: npm test
       - run: npm run build
+      - name: Firmware control policy
+        run: |
+          g++ -std=c++17 -Wall -Wextra -Werror firmware/tests/control_policy_test.cpp -o /tmp/interlock-policy-tests
+          /tmp/interlock-policy-tests
+      - name: GPIO registration regression
+        run: |
+          g++ -std=c++17 -Wall -Wextra -Werror firmware/tests/gpio_registration_test.cpp -o /tmp/interlock-gpio-tests
+          /tmp/interlock-gpio-tests

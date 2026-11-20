@@ -18,3 +18,11 @@ The ESP32 firmware is not installed by this website project. The exact protocol 
 Local software-generated device state was removed after testing. The production device namespace has not been populated with fabricated hardware readings.
 
 Verified on 21 November 2026 (Asia/Kolkata).
+
+## GPIO fix and persistent diagnostics
+
+Firmware 1.0.1 corrects the initial Arduino GPIO registration error. Hardware runtime measurements were not part of the original compile checks; a host regression now reproduces the SDK guard that rejected the old setup. The corrected sketch compiles, and the 33 control-policy assertions pass. The private device credential header and binaries remain excluded from Git.
+
+The updated API passes 23 tests, including GPIO-pad acknowledgement checks, persistent reset snapshots and heartbeat renewals beyond a minute. An isolated Chrome session stayed active for 72 seconds with 15 heartbeat requests. Reset-cause panels were inspected at desktop/mobile widths. These checks used in-memory software reports, not the connected physical ESP32.
+
+Live diagnosis used read-only cloud snapshots. Successful physical-device reports were present, along with repeated connection-session resets after all-four-HIGH requests. The older firmware did not retain the underlying reset cause. No live input commands or physical uploads were sent during diagnosis.

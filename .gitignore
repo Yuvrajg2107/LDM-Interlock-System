@@ -3,6 +3,8 @@ dist/
 .env
 .env.*
 !.env.example
+**/secrets.h
+firmware/**/build/
 .vercel/
 .local/
 artifacts/
