@@ -1,0 +1,14 @@
+node_modules/
+dist/
+.env
+.env.*
+!.env.example
+.vercel/
+.local/
+artifacts/
+coverage/
+*.log
+
+.vercel
+.env*
+!.env.example
