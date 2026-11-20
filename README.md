@@ -2,6 +2,8 @@
 
 A React + TypeScript dashboard for a four-input, website-controlled ESP32 / SN74HC08N classroom prototype. White surfaces, forest-green accents, responsive laptop/mobile layouts, and a visible path from requested inputs to measured AND-gate feedback.
 
+Website: [ldm-interlock.vercel.app](https://ldm-interlock.vercel.app). Source: [Yuvrajg2107/LDM-Interlock-System](https://github.com/Yuvrajg2107/LDM-Interlock-System).
+
 **React with Vite, not Next.js.** Node.js Vercel Functions provide the API. Upstash Redis stores commands, acknowledgements, operator sessions, login limits and the latest 200 events. Local development can use an ignored JSON file.
 
 ## What works
