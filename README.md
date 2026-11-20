@@ -23,7 +23,7 @@ The four conditions are **simulated website inputs**. There is no real temperatu
 
 ## Run locally
 
-Use Node.js 22 or newer (Node.js 24 recommended).
+Use Node.js 24. The Vercel runtime and GitHub checks use the same major version.
 
 ```powershell
 npm ci
