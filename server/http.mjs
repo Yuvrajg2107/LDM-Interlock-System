@@ -62,33 +62,11 @@ export function createHandler({ env = process.env, store, now } = {}) {
         return send(200, await controller.sync(token, await bodyOf(req)));
       }
       if (req.method !== 'GET') originCheck(req);
-      const session = await controller.session(req.headers.cookie);
-      const secure = env.VERCEL || env.NODE_ENV === 'production' ? '; Secure' : '';
-      if (route === 'session' && req.method === 'POST') {
-        const { token, expiresAt } = await controller.login(
-          await bodyOf(req),
-          req.headers['x-real-ip'] || req.socket?.remoteAddress || 'unknown',
-        );
-        res.setHeader(
-          'Set-Cookie',
-          `interlock_session=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=900${secure}`,
-        );
-        return send(200, { ok: true, expiresAt });
-      }
-      if (route === 'session' && req.method === 'DELETE') {
-        await controller.logout(session);
-        res.setHeader(
-          'Set-Cookie',
-          `interlock_session=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0${secure}`,
-        );
-        return send(200, { ok: true });
-      }
       if (route === 'status' && req.method === 'GET') {
-        if (!session) return send(200, { configured: true, authenticated: false });
-        return send(200, await controller.status(session));
+        return send(200, await controller.status());
       }
       if (route === 'control' && req.method === 'POST')
-        return send(200, await controller.control(session, await bodyOf(req)));
+        return send(200, await controller.control(await bodyOf(req)));
       throw new HttpError(404, 'API endpoint not found.');
     } catch (error) {
       if (error instanceof z.ZodError)

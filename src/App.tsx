@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   Activity,
   ArrowDownToLine,
@@ -19,7 +19,6 @@ import {
   Link2,
   LoaderCircle,
   LockKeyhole,
-  LogOut,
   Menu,
   Monitor,
   PlugZap,
@@ -123,96 +122,6 @@ function CopyButton({ text, label }: { text: string; label: string }) {
     </button>
   );
 }
-function Modal({
-  close,
-  children,
-  title,
-}: {
-  close: () => void;
-  children: React.ReactNode;
-  title: string;
-}) {
-  const dialog = useRef<HTMLDialogElement>(null);
-  useEffect(() => {
-    dialog.current?.showModal();
-  }, []);
-  return (
-    <dialog
-      ref={dialog}
-      onCancel={close}
-      onClick={(e) => {
-        if (e.target === dialog.current) close();
-      }}
-      aria-labelledby="dialog-title"
-    >
-      <div className="dialog-head">
-        <h2 id="dialog-title">{title}</h2>
-        <button className="icon-button" onClick={close} aria-label="Close dialog">
-          <X size={20} />
-        </button>
-      </div>
-      {children}
-    </dialog>
-  );
-}
-function Login({
-  login,
-  close,
-}: {
-  login: (password: string) => Promise<void>;
-  close: () => void;
-}) {
-  const [password, setPassword] = useState('');
-  const [error, setError] = useState('');
-  const [busy, setBusy] = useState(false);
-  return (
-    <Modal title="Operator sign in" close={close}>
-      <p className="muted">Sign in to read device feedback and send commands to your circuit.</p>
-      <form
-        onSubmit={async (e) => {
-          e.preventDefault();
-          setBusy(true);
-          setError('');
-          try {
-            await login(password);
-            close();
-          } catch (cause) {
-            setError(cause instanceof Error ? cause.message : 'Sign-in failed.');
-          } finally {
-            setBusy(false);
-          }
-        }}
-      >
-        <label className="field-label" htmlFor="password">
-          Operator password
-        </label>
-        <input
-          id="password"
-          type="password"
-          autoComplete="current-password"
-          autoFocus
-          required
-          maxLength={200}
-          value={password}
-          onChange={(e) => setPassword(e.target.value)}
-          placeholder="Enter your operator password"
-        />
-        {error && (
-          <p className="form-error" role="alert">
-            {error}
-          </p>
-        )}
-        <button className="button primary full" disabled={busy}>
-          {busy ? <LoaderCircle className="spin" size={17} /> : <LockKeyhole size={17} />}{' '}
-          {busy ? 'Signing in…' : 'Sign in'}
-        </button>
-      </form>
-      <p className="small muted">
-        Your password is set during project setup. Sessions expire after 15 minutes.
-      </p>
-    </Modal>
-  );
-}
 function EventList({ events, limit }: { events: LogEvent[]; limit?: number }) {
   if (!events.length)
     return (
@@ -257,14 +166,12 @@ function Overview({
   status,
   busy,
   send,
-  signIn,
   connected,
   stale,
 }: {
   status: Status;
   busy: boolean;
   send: (action: string, inputs?: Inputs) => Promise<void>;
-  signIn: () => void;
   connected: boolean;
   stale: boolean;
 }) {
@@ -282,34 +189,30 @@ function Overview({
   const pending = connected && status.revision !== undefined && !status.acknowledged;
   const stateTitle = stale
     ? 'Feedback is out of date'
-    : !status.authenticated
-      ? 'Your circuit, at a glance.'
-      : !connected
-        ? 'Waiting for your ESP32'
-        : status.mismatch
-          ? 'Hardware mismatch detected'
-          : pending
-            ? 'Applying your command'
-            : safe
-              ? 'All conditions are safe'
-              : fault
-                ? 'Interlock fault detected'
-                : 'Control is released';
+    : !connected
+      ? 'Waiting for your ESP32'
+      : status.mismatch
+        ? 'Hardware mismatch detected'
+        : pending
+          ? 'Applying your command'
+          : safe
+            ? 'All conditions are safe'
+            : fault
+              ? 'Interlock fault detected'
+              : 'Control is released';
   const stateText = stale
     ? 'Reconnect before relying on the displayed hardware state.'
-    : !status.authenticated
-      ? 'Sign in to control four inputs and read the result from the physical AND gate.'
-      : !connected
-        ? 'The dashboard is ready. Connect your device to start receiving hardware feedback.'
-        : status.mismatch
-          ? 'The reported input logic and output indicators disagree. Inspect the circuit.'
-          : pending
-            ? `Command #${status.revision} is waiting for acknowledgement from the device.`
-            : safe
-              ? 'The ESP32 reports HIGH on GPIO18. Green is commanded ON; red and buzzer are commanded OFF.'
-              : fault
-                ? 'The ESP32 reports LOW on GPIO18. One or more applied conditions are unsafe.'
-                : 'Take control to send fresh inputs. The controller requests all four inputs LOW.';
+    : !connected
+      ? 'The dashboard is ready. Connect your device to start receiving hardware feedback.'
+      : status.mismatch
+        ? 'The reported input logic and output indicators disagree. Inspect the circuit.'
+        : pending
+          ? `Command #${status.revision} is waiting for acknowledgement from the device.`
+          : safe
+            ? 'The ESP32 reports HIGH on GPIO18. Green is commanded ON; red and buzzer are commanded OFF.'
+            : fault
+              ? 'The ESP32 reports LOW on GPIO18. One or more applied conditions are unsafe.'
+              : 'Take control to send fresh inputs. The controller requests all four inputs LOW.';
   return (
     <>
       <section
@@ -489,17 +392,11 @@ function Overview({
             </p>
             <button
               className={`button ${owned ? 'danger-outline' : 'primary'}`}
-              disabled={busy || stale || (status.authenticated && !connected)}
-              onClick={() =>
-                !status.authenticated ? signIn() : void send(owned ? 'release' : 'claim')
-              }
+              disabled={busy || stale || !connected}
+              onClick={() => void send(owned ? 'release' : 'claim')}
             >
               {busy ? <LoaderCircle size={16} className="spin" /> : <Power size={16} />}{' '}
-              {owned
-                ? 'Release control'
-                : status.authenticated
-                  ? 'Take control'
-                  : 'Sign in to control'}
+              {owned ? 'Release control' : 'Take control'}
             </button>
           </div>
         </section>
@@ -885,8 +782,6 @@ function ConnectionPage({ status }: { status: Status }) {
               {[
                 'DEVICE_ID',
                 'DEVICE_TOKEN',
-                'SESSION_SECRET',
-                'DASHBOARD_PASSWORD_HASH',
                 'UPSTASH_REDIS_REST_URL',
                 'UPSTASH_REDIS_REST_TOKEN',
               ].map((key) => (
@@ -938,18 +833,12 @@ function ConnectionPage({ status }: { status: Status }) {
               {[
                 [
                   'GET /api/status',
-                  'Operator session',
+                  'Browser',
                   'Read requested state, reported state and events',
-                ],
-                ['POST /api/session', 'Operator password', 'Create a 15-minute HttpOnly session'],
-                [
-                  'DELETE /api/session',
-                  'Operator session',
-                  'Revoke session and release owned control',
                 ],
                 [
                   'POST /api/control',
-                  'Operator session',
+                  'Browser (same-origin)',
                   'Claim, heartbeat, release or update inputs',
                 ],
                 [
@@ -988,13 +877,10 @@ export default function App() {
     receivedAt,
     send,
     refresh,
-    login,
-    logout,
     clearError,
   } = controller;
   const [page, setPage] = useState(() => window.location.hash.slice(1) || 'overview');
   const [menu, setMenu] = useState(false);
-  const [showLogin, setShowLogin] = useState(false);
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     const onHash = () => {
@@ -1086,17 +972,6 @@ export default function App() {
           </div>
           <div className="topbar-actions">
             <span className="prototype-badge">LDM / PROTOTYPE</span>
-            {status.authenticated ? (
-              <button className="button secondary small-button" onClick={() => void logout()}>
-                <LogOut size={15} />
-                <span>Sign out</span>
-              </button>
-            ) : (
-              <button className="button secondary small-button" onClick={() => setShowLogin(true)}>
-                <LockKeyhole size={15} />
-                <span>Operator sign in</span>
-              </button>
-            )}
           </div>
         </header>
         <main id="main-content">
@@ -1164,7 +1039,6 @@ export default function App() {
               status={status}
               busy={busy}
               send={send}
-              signIn={() => setShowLogin(true)}
               connected={connected}
               stale={stale}
             />
@@ -1189,7 +1063,6 @@ export default function App() {
           </footer>
         </main>
       </div>
-      {showLogin && <Login login={login} close={() => setShowLogin(false)} />}
     </div>
   );
 }

@@ -12,8 +12,6 @@ if (!config.ready) {
 const names = [
   'DEVICE_ID',
   'DEVICE_TOKEN',
-  'SESSION_SECRET',
-  'DASHBOARD_PASSWORD_HASH',
   'UPSTASH_REDIS_REST_URL',
   'UPSTASH_REDIS_REST_TOKEN',
 ];

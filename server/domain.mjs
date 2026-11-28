@@ -10,7 +10,6 @@ export const EMPTY_INPUTS = Object.freeze({
 });
 export const LEASE_MS = 20000;
 export const OFFLINE_MS = 10000;
-export const SESSION_MS = 15 * 60 * 1000;
 export const inputsSchema = z
   .object(Object.fromEntries(CHANNELS.map((key) => [key, z.boolean()])))
   .strict();
@@ -52,7 +51,6 @@ export function initialState() {
     lease: null,
     device: { bootId: null, lastSeen: null, report: null },
     events: [],
-    sessions: {},
     lastDeviceFault: null,
     lastControlRelease: null,
   };
@@ -67,15 +65,12 @@ export function command(state, inputs, now) {
   state.commandedAt = now;
 }
 export function expire(state, now) {
-  for (const [id, session] of Object.entries(state.sessions)) {
-    if (session.expiresAt <= now) delete state.sessions[id];
-  }
-  if (state.lease && (state.lease.expiresAt <= now || !state.sessions[state.lease.owner])) {
+  if (state.lease && state.lease.expiresAt <= now) {
     state.lease = null;
     command(state, EMPTY_INPUTS, now);
     event(state, 'fault', 'Control session expired. All inputs requested LOW.', now);
     state.lastControlRelease = {
-      message: 'Browser control heartbeat or operator session expired.',
+      message: 'Browser control heartbeat expired.',
       at: now,
     };
   }
@@ -92,7 +87,7 @@ export function expire(state, now) {
 export function isOnline(state, now) {
   return state.device.lastSeen !== null && now - state.device.lastSeen <= OFFLINE_MS;
 }
-export function derive(state, sessionId, now) {
+export function derive(state, now) {
   const online = isOnline(state, now);
   const report = state.device.report;
   const active = !!state.lease && state.lease.expiresAt > now && online;
@@ -114,7 +109,7 @@ export function derive(state, sessionId, now) {
       report.outputs.buzzer === report.andGateHigh);
   return {
     configured: true,
-    authenticated: !!sessionId,
+    authenticated: true,
     serverTime: now,
     desired: state.desired,
     revision: state.revision,
@@ -122,7 +117,7 @@ export function derive(state, sessionId, now) {
     device: { ...state.device, online },
     control: {
       active,
-      owned: active && state.lease.owner === sessionId,
+      owned: active,
       expiresAt: active ? state.lease.expiresAt : null,
     },
     acknowledged,

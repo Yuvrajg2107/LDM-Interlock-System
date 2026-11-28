@@ -1,6 +1,4 @@
-import { createHash, randomUUID, timingSafeEqual } from 'node:crypto';
-import bcrypt from 'bcryptjs';
-import { SignJWT, jwtVerify } from 'jose';
+import { createHash, timingSafeEqual } from 'node:crypto';
 import { z } from 'zod';
 import {
   CHANNELS,
@@ -8,7 +6,6 @@ import {
   HttpError,
   LEASE_MS,
   OFFLINE_MS,
-  SESSION_MS,
   command,
   derive,
   event,
@@ -40,19 +37,13 @@ export function equalSecret(a, b) {
   );
 }
 export function configuration(env) {
-  const missing = ['DASHBOARD_PASSWORD_HASH', 'SESSION_SECRET', 'DEVICE_TOKEN', 'DEVICE_ID'].filter(
-    (key) => !env[key],
-  );
+  const missing = ['DEVICE_TOKEN', 'DEVICE_ID'].filter((key) => !env[key]);
   if (!env.UPSTASH_REDIS_REST_URL || !env.UPSTASH_REDIS_REST_TOKEN) {
     if (env.LOCAL_STORE !== '1' || env.VERCEL || env.NODE_ENV === 'production')
       missing.push('UPSTASH_REDIS_REST_URL', 'UPSTASH_REDIS_REST_TOKEN');
   }
-  if (env.SESSION_SECRET && env.SESSION_SECRET.length < 32)
-    missing.push('SESSION_SECRET (minimum 32 characters)');
   if (env.DEVICE_TOKEN && env.DEVICE_TOKEN.length < 32)
     missing.push('DEVICE_TOKEN (minimum 32 characters)');
-  if (env.DASHBOARD_PASSWORD_HASH && !/^\$2[aby]\$\d{2}\$/.test(env.DASHBOARD_PASSWORD_HASH))
-    missing.push('DASHBOARD_PASSWORD_HASH (bcrypt hash required)');
   return { ready: missing.length === 0, missing: [...new Set(missing)] };
 }
 export class Controller {
@@ -62,105 +53,29 @@ export class Controller {
     this.now = now;
     this.key = `interlock:v1:${env.DEVICE_ID}`;
   }
-  async session(cookie) {
-    const raw = cookie
-      ?.split(';')
-      .map((part) => part.trim())
-      .find((part) => part.startsWith('interlock_session='))
-      ?.slice(18);
-    if (!raw) return null;
-    try {
-      const { payload } = await jwtVerify(raw, new TextEncoder().encode(this.env.SESSION_SECRET), {
-        algorithms: ['HS256'],
-        issuer: 'interlock',
-        audience: 'dashboard',
-        currentDate: new Date(this.now()),
-      });
-      return typeof payload.sub === 'string' ? payload.sub : null;
-    } catch {
-      return null;
-    }
-  }
-  async login(body, ip) {
-    const { password } = z
-      .object({ password: z.string().min(1).max(200) })
-      .strict()
-      .parse(body);
-    const now = this.now();
-    const allowed = await this.store.update(
-      `${this.key}:login:${digest(ip)}`,
-      () => ({ count: 0, resetAt: now + 900000 }),
-      (entry) => {
-        if (entry.resetAt <= now) {
-          entry.count = 0;
-          entry.resetAt = now + 900000;
-        }
-        entry.count++;
-        return entry.count <= 8;
-      },
-      900,
-    );
-    if (!allowed) throw new HttpError(429, 'Too many sign-in attempts. Try again in 15 minutes.');
-    if (!(await bcrypt.compare(password, this.env.DASHBOARD_PASSWORD_HASH)))
-      throw new HttpError(401, 'Incorrect operator password.');
-    const id = randomUUID();
-    await this.store.update(this.key, initialState, (state) => {
-      expire(state, now);
-      if (Object.keys(state.sessions).length >= 20)
-        throw new HttpError(429, 'Too many active operator sessions. Try again later.');
-      state.sessions[id] = { expiresAt: now + SESSION_MS };
-      event(state, 'session', 'Operator signed in.', now);
-    });
-    const token = await new SignJWT({})
-      .setProtectedHeader({ alg: 'HS256' })
-      .setSubject(id)
-      .setIssuer('interlock')
-      .setAudience('dashboard')
-      .setIssuedAt(Math.floor(now / 1000))
-      .setExpirationTime(Math.floor((now + SESSION_MS) / 1000))
-      .sign(new TextEncoder().encode(this.env.SESSION_SECRET));
-    return { token, expiresAt: now + SESSION_MS };
-  }
-  async operator(sessionId, mutate) {
+  async operator(mutate) {
     return this.store.update(this.key, initialState, (state) => {
       const now = this.now();
       expire(state, now);
-      if (!sessionId || !state.sessions[sessionId])
-        throw new HttpError(401, 'Sign in to access the controller.');
       return mutate(state, now);
     });
   }
-  async status(id) {
-    return this.operator(id, (state, now) => derive(state, id, now));
+  async status() {
+    return this.operator((state, now) => derive(state, now));
   }
-  async logout(id) {
-    return this.operator(id, (state, now) => {
-      if (state.lease?.owner === id) {
-        state.lease = null;
-        command(state, EMPTY_INPUTS, now);
-        event(state, 'fault', 'Operator signed out. All inputs requested LOW.', now);
-        state.lastControlRelease = { message: 'Operator signed out.', at: now };
-      }
-      delete state.sessions[id];
-      return { ok: true };
-    });
-  }
-  async control(id, body) {
+  async control(body) {
     const value = controlSchema.parse(body);
-    return this.operator(id, (state, now) => {
+    return this.operator((state, now) => {
       if (value.action === 'claim') {
         if (!isOnline(state, now))
           throw new HttpError(409, 'Connect the ESP32 before taking control.');
-        if (state.lease && state.lease.owner !== id)
-          throw new HttpError(409, 'Another operator has control.');
         if (!state.lease) {
-          state.lease = { owner: id, expiresAt: now + LEASE_MS };
+          state.lease = { owner: 'operator', expiresAt: now + LEASE_MS };
           command(state, EMPTY_INPUTS, now);
           event(state, 'session', 'Control acquired. All inputs start LOW.', now);
         }
       } else {
-        if (!state.lease || state.lease.owner !== id)
-          throw new HttpError(409, 'Take control before sending commands.');
+        if (!state.lease) throw new HttpError(409, 'Take control before sending commands.');
         if (value.action === 'release') {
           state.lease = null;
           command(state, EMPTY_INPUTS, now);
@@ -185,7 +100,7 @@ export class Controller {
         }
       }
       if (state.lease) state.lease.expiresAt = now + LEASE_MS;
-      return derive(state, id, now);
+      return derive(state, now);
     });
   }
   async sync(token, body) {

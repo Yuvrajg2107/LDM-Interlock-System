@@ -15,7 +15,7 @@ async function request(path: string, method = 'GET', body?: unknown) {
   return data;
 }
 export function useController() {
-  const [status, setStatus] = useState<Status>({ configured: false, authenticated: false });
+  const [status, setStatus] = useState<Status>({ configured: false, authenticated: true });
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -24,7 +24,7 @@ export function useController() {
   const revision = useRef(-1);
   const writeLock = useRef(false);
   const accept = useCallback((next: Status) => {
-    if (!next.authenticated) {
+    if (!next.configured) {
       revision.current = -1;
       setStatus(next);
       return;
@@ -93,18 +93,6 @@ export function useController() {
     }, 5000);
     return () => clearInterval(timer);
   }, [status.control?.owned, accept]);
-  const login = async (password: string) => {
-    await request('session', 'POST', { password });
-    await refresh();
-  };
-  const logout = async () => {
-    try {
-      await request('session', 'DELETE');
-      accept({ configured: true, authenticated: false });
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Sign-out failed.');
-    }
-  };
   return {
     status,
     loading,
@@ -114,8 +102,6 @@ export function useController() {
     receivedAt,
     send,
     refresh,
-    login,
-    logout,
     clearError: () => setError(''),
   };
 }
