@@ -66,40 +66,30 @@ export class Controller {
   async control(body) {
     const value = controlSchema.parse(body);
     return this.operator((state, now) => {
-      if (value.action === 'claim') {
-        if (!isOnline(state, now))
-          throw new HttpError(409, 'Connect the ESP32 before taking control.');
-        if (!state.lease) {
-          state.lease = { owner: 'operator', expiresAt: now + LEASE_MS };
-          command(state, EMPTY_INPUTS, now);
-          event(state, 'session', 'Control acquired. All inputs start LOW.', now);
-        }
-      } else {
-        if (!state.lease) throw new HttpError(409, 'Take control before sending commands.');
-        if (value.action === 'release') {
-          state.lease = null;
-          command(state, EMPTY_INPUTS, now);
-          event(state, 'fault', 'Control released. All inputs requested LOW.', now);
-          state.lastControlRelease = { message: 'Operator released control.', at: now };
-        } else if (value.action === 'set') {
-          if (value.expectedRevision !== state.revision)
-            throw new HttpError(
-              409,
-              'The command changed in another request. Refresh and try again.',
-            );
-          const changed = CHANNELS.filter((key) => state.desired[key] !== value.inputs[key]);
-          if (changed.length) {
-            command(state, value.inputs, now);
-            event(
-              state,
-              changed.some((key) => !value.inputs[key]) ? 'fault' : 'command',
-              changed.map((key) => `${key}: ${value.inputs[key] ? 'HIGH' : 'LOW'}`).join(' · '),
-              now,
-            );
-          }
+      if (!isOnline(state, now))
+        throw new HttpError(409, 'Connect the ESP32 before changing switches.');
+      if (value.action === 'release') {
+        state.lease = null;
+        command(state, EMPTY_INPUTS, now);
+        event(state, 'fault', 'All inputs reset LOW.', now);
+      } else if (value.action === 'set') {
+        if (value.expectedRevision !== state.revision)
+          throw new HttpError(
+            409,
+            'The command changed in another request. Refresh and try again.',
+          );
+        const changed = CHANNELS.filter((key) => state.desired[key] !== value.inputs[key]);
+        if (changed.length) {
+          command(state, value.inputs, now);
+          event(
+            state,
+            changed.some((key) => !value.inputs[key]) ? 'fault' : 'command',
+            changed.map((key) => `${key}: ${value.inputs[key] ? 'HIGH' : 'LOW'}`).join(' · '),
+            now,
+          );
         }
       }
-      if (state.lease) state.lease.expiresAt = now + LEASE_MS;
+      state.lease = { owner: 'operator', expiresAt: now + LEASE_MS };
       return derive(state, now);
     });
   }
@@ -166,13 +156,13 @@ export class Controller {
           `Hardware AND output changed to ${report.andGateHigh ? 'HIGH' : 'LOW'}.`,
           now,
         );
-      const active = !!state.lease && state.lease.expiresAt > now;
+      state.lease = { owner: 'operator', expiresAt: now + LEASE_MS };
       return {
         deviceId: this.env.DEVICE_ID,
         revision: state.revision,
-        inputs: active ? state.desired : { ...EMPTY_INPUTS },
-        controlActive: active,
-        validForMs: active ? Math.min(OFFLINE_MS, state.lease.expiresAt - now) : 0,
+        inputs: state.desired,
+        controlActive: true,
+        validForMs: OFFLINE_MS,
         maxOfflineMs: OFFLINE_MS,
         pollAfterMs: 2000,
         serverTime: now,

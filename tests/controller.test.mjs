@@ -6,7 +6,6 @@ import {
   CHANNELS,
   EMPTY_INPUTS,
   OFFLINE_MS,
-  LEASE_MS,
   derive,
   initialState,
 } from '../server/domain.mjs';
@@ -121,53 +120,62 @@ test('stale command revisions cannot overwrite a newer command', async () => {
     { status: 409 },
   );
 });
-test('control expires without browser heartbeats while the ESP32 remains online', async () => {
+test('device stays controllable without browser heartbeats while online', async () => {
   const f = await fixture();
   await f.sync();
-  const claim = await f.controller.control({ action: 'claim' });
+  const initial = await f.controller.status();
   await f.controller.control({
     action: 'set',
-    expectedRevision: claim.revision,
+    expectedRevision: initial.revision,
     inputs: { ...EMPTY_INPUTS, door: true },
   });
   f.advance(9000);
   await f.sync();
   f.advance(9000);
   await f.sync();
-  f.advance(LEASE_MS - 18000 + 1);
+  f.advance(9000);
   const response = await f.sync();
-  assert.equal(response.controlActive, false);
-  assert.deepEqual(response.inputs, EMPTY_INPUTS);
-  assert.equal(response.validForMs, 0);
+  assert.equal(response.controlActive, true);
+  assert.deepEqual(response.inputs, { ...EMPTY_INPUTS, door: true });
+  assert.equal(response.validForMs, OFFLINE_MS);
 });
-test('device disconnection revokes control and cannot replay an all-safe state', async () => {
+test('device disconnection resets inputs LOW and cannot replay an all-safe state', async () => {
   const f = await fixture();
   await f.sync();
-  const claim = await f.controller.control({ action: 'claim' });
+  const initial = await f.controller.status();
   await f.controller.control({
     action: 'set',
-    expectedRevision: claim.revision,
+    expectedRevision: initial.revision,
     inputs: Object.fromEntries(CHANNELS.map((key) => [key, true])),
   });
   f.advance(OFFLINE_MS + 1);
   const response = await f.sync();
   assert.deepEqual(response.inputs, EMPTY_INPUTS);
-  assert.equal(response.controlActive, false);
 });
-test('device restart requires fresh control; out-of-order reports are rejected', async () => {
+test('device restart resets inputs LOW; out-of-order reports are rejected', async () => {
   const f = await fixture();
   await f.sync();
-  await f.controller.control({ action: 'claim' });
+  const initial = await f.controller.status();
+  await f.controller.control({
+    action: 'set',
+    expectedRevision: initial.revision,
+    inputs: Object.fromEntries(CHANNELS.map((key) => [key, true])),
+  });
   const response = await f.sync({ bootId: 'new_boot_123', uptimeMs: 100 });
-  assert.equal(response.controlActive, false);
+  assert.deepEqual(response.inputs, EMPTY_INPUTS);
   await assert.rejects(f.sync({ bootId: 'new_boot_123', uptimeMs: 90 }), { status: 409 });
 });
-test('release clears owned inputs', async () => {
+test('release clears inputs LOW', async () => {
   const f = await fixture();
   await f.sync();
-  await f.controller.control({ action: 'claim' });
+  const initial = await f.controller.status();
+  await f.controller.control({
+    action: 'set',
+    expectedRevision: initial.revision,
+    inputs: { ...EMPTY_INPUTS, door: true },
+  });
   await f.controller.control({ action: 'release' });
-  assert.equal((await f.sync()).controlActive, false);
+  assert.deepEqual((await f.sync()).inputs, EMPTY_INPUTS);
 });
 test('all 16 hardware combinations satisfy the four-input truth table', () => {
   for (let bits = 0; bits < 16; bits++) {
@@ -338,7 +346,7 @@ test('firmware reset diagnostics persist after a later healthy report', async ()
     uptimeMs: 1300,
   });
   let status = await f.controller.status();
-  assert.equal(status.control.active, false);
+  assert.deepEqual(status.desired, EMPTY_INPUTS);
   assert.deepEqual(status.lastDeviceFault.detail, detail);
   assert.match(status.lastControlRelease.message, /HC08/);
   assert(status.events.some((item) => item.message.includes('Applied 1111, GPIO 0000, AND 0')));

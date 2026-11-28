@@ -199,7 +199,7 @@ function Overview({
             ? 'All conditions are safe'
             : fault
               ? 'Interlock fault detected'
-              : 'Control is released';
+              : 'Ready for control';
   const stateText = stale
     ? 'Reconnect before relying on the displayed hardware state.'
     : !connected
@@ -212,7 +212,7 @@ function Overview({
             ? 'The ESP32 reports HIGH on GPIO18. Green is commanded ON; red and buzzer are commanded OFF.'
             : fault
               ? 'The ESP32 reports LOW on GPIO18. One or more applied conditions are unsafe.'
-              : 'Take control to send fresh inputs. The controller requests all four inputs LOW.';
+              : 'Toggle the four switches below to control your ESP32.';
   return (
     <>
       <section
@@ -267,56 +267,6 @@ function Overview({
         </div>
       </section>
 
-      {connected && report && !report.diagnostics && (
-        <div className="notice" role="status">
-          <TriangleAlert size={19} />
-          <p>
-            <strong>Install corrected ESP32 firmware 1.0.1.</strong> This device does not report
-            GPIO readbacks or reset diagnostics. The earlier sketch needs the GPIO initialization
-            fix.
-          </p>
-        </div>
-      )}
-      {!owned && status.lastControlRelease && (
-        <div className="notice" role="status">
-          <Radio size={19} />
-          <p>
-            <strong>Last control release · {time(status.lastControlRelease.at)}</strong>
-            <br />
-            {status.lastControlRelease.message}
-          </p>
-        </div>
-      )}
-      {status.lastDeviceFault && (
-        <section className="panel diagnostic-panel" aria-label="Last device control reset">
-          <div>
-            <strong>Last device control reset</strong>
-            <span>{time(status.lastDeviceFault.at)}</span>
-          </div>
-          <p>{status.lastDeviceFault.detail.reason}</p>
-          <div className="diagnostic-values">
-            <span>
-              Applied:{' '}
-              <code>
-                {CHANNELS.map(({ key }) => Number(status.lastDeviceFault!.detail.inputs[key])).join(
-                  '',
-                )}
-              </code>
-            </span>
-            <span>
-              GPIO pads:{' '}
-              <code>
-                {CHANNELS.map(({ key }) =>
-                  Number(status.lastDeviceFault!.detail.gpioLevels[key]),
-                ).join('')}
-              </code>
-            </span>
-            <span>
-              AND feedback: <code>{Number(status.lastDeviceFault.detail.andGateHigh)}</code>
-            </span>
-          </div>
-        </section>
-      )}
       <div className="workspace-grid">
         <section className="panel input-panel" aria-labelledby="input-title">
           <div className="panel-heading">
@@ -324,7 +274,7 @@ function Overview({
               <h2 id="input-title">Safety inputs</h2>
               <p>ON means safe. OFF means unsafe.</p>
             </div>
-            <Chip tone={owned ? 'green' : 'neutral'}>{owned ? 'Control active' : 'Read only'}</Chip>
+            <Chip tone={owned ? 'green' : 'neutral'}>{owned ? 'Connected' : 'Waiting for ESP32'}</Chip>
           </div>
           <div className="input-grid">
             {CHANNELS.map(({ key, title, description, pin, letter, icon: Icon }) => (
@@ -370,33 +320,22 @@ function Overview({
                       : 'Not reported'}
                   </strong>
                 </div>
-                <div className="applied-line gpio-line">
-                  <span>GPIO pad readback</span>
-                  <strong>
-                    {connected && !stale && report?.diagnostics
-                      ? report.diagnostics.gpioLevels[key]
-                        ? 'HIGH'
-                        : 'LOW'
-                      : 'Not available'}
-                  </strong>
-                </div>
               </article>
             ))}
           </div>
           <div className="control-toolbar">
             <p>
-              <LockKeyhole size={15} />
               {owned
-                ? '20-second heartbeat lease. Keep this tab visible.'
-                : 'Take control to enable the switches.'}
+                ? 'Toggle any switch above to update the ESP32.'
+                : 'Connect your ESP32 to enable the switches.'}
             </p>
             <button
-              className={`button ${owned ? 'danger-outline' : 'primary'}`}
-              disabled={busy || stale || !connected}
-              onClick={() => void send(owned ? 'release' : 'claim')}
+              className="button danger-outline"
+              disabled={busy || stale || !connected || !CHANNELS.some(({ key }) => desired[key])}
+              onClick={() => void send('release')}
             >
-              {busy ? <LoaderCircle size={16} className="spin" /> : <Power size={16} />}{' '}
-              {owned ? 'Release control' : 'Take control'}
+              {busy ? <LoaderCircle size={16} className="spin" /> : <Power size={16} />} Reset all
+              OFF
             </button>
           </div>
         </section>

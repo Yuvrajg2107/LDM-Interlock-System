@@ -79,20 +79,6 @@ export function useController() {
     },
     [accept, refresh],
   );
-  useEffect(() => {
-    if (!status.control?.owned) return;
-    const timer = window.setInterval(async () => {
-      if (document.hidden || writeLock.current) return;
-      try {
-        accept(await request('control', 'POST', { action: 'heartbeat' }));
-      } catch {
-        setNetworkError(
-          'Control heartbeat failed. The session will expire unless the connection recovers.',
-        );
-      }
-    }, 5000);
-    return () => clearInterval(timer);
-  }, [status.control?.owned, accept]);
   return {
     status,
     loading,

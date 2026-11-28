@@ -65,23 +65,10 @@ export function command(state, inputs, now) {
   state.commandedAt = now;
 }
 export function expire(state, now) {
-  if (state.lease && state.lease.expiresAt <= now) {
-    state.lease = null;
-    command(state, EMPTY_INPUTS, now);
-    event(state, 'fault', 'Control session expired. All inputs requested LOW.', now);
-    state.lastControlRelease = {
-      message: 'Browser control heartbeat expired.',
-      at: now,
-    };
-  }
   if (state.lease && (!state.device.lastSeen || now - state.device.lastSeen > OFFLINE_MS)) {
     state.lease = null;
     command(state, EMPTY_INPUTS, now);
-    event(state, 'fault', 'Device connection lost. Control released.', now);
-    state.lastControlRelease = {
-      message: 'ESP32 stopped reporting for more than 10 seconds.',
-      at: now,
-    };
+    event(state, 'fault', 'Device connection lost. All inputs reset LOW.', now);
   }
 }
 export function isOnline(state, now) {
@@ -90,7 +77,7 @@ export function isOnline(state, now) {
 export function derive(state, now) {
   const online = isOnline(state, now);
   const report = state.device.report;
-  const active = !!state.lease && state.lease.expiresAt > now && online;
+  const active = online;
   const acknowledged =
     online &&
     report?.appliedRevision === state.revision &&
@@ -117,8 +104,8 @@ export function derive(state, now) {
     device: { ...state.device, online },
     control: {
       active,
-      owned: active,
-      expiresAt: active ? state.lease.expiresAt : null,
+      owned: online,
+      expiresAt: null,
     },
     acknowledged,
     mismatch,
